@@ -24,6 +24,22 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from energy_dashboard.data import country_list, load_dashboard_frames
+from energy_dashboard.metrics import (
+    country_co2_crosscheck,
+    fossil_and_renewable_series,
+    latest_year,
+    lowest_energy_per_person,
+    mix_for_entity,
+    population_cagr,
+    renewable_share_table,
+    top_co2_emitters,
+    top_co2_per_person,
+    top_energy_consumers,
+    top_renewable_share,
+    world_co2_trend,
+    world_metrics,
+)
+from energy_dashboard.units import label_for
 
 # Page Configuration
 st.set_page_config(
@@ -107,10 +123,13 @@ with tab2:
     # Fossil Fuels vs Renewable Energy Over Time
     cols = st.columns(2)
     with cols[0]:
-        fig = px.line(country_data, x="Year", y=['coalcons_ej', 'ren_power_ej'],
+        series = fossil_and_renewable_series(country_data)
+        fig = px.line(series, x="Year", y=["fossil_ej", "renewable_ej"],
                       title="Fossil Fuels vs Renewable Energy Over Time",
-                      labels={'coalcons_ej': 'Fossil Fuel Consumption (Exajoules)',
-                              'ren_power_ej': 'Renewable Energy (Exajoules)'},
+                      labels={
+                          "fossil_ej": label_for("fossil_ej"),
+                          "renewable_ej": "Renewable energy including hydro (exajoules)",
+                      },
                       color_discrete_sequence=px.colors.sequential.Sunset)
         fig.update_layout(
             title=dict(font=dict(size=20)),
@@ -120,60 +139,55 @@ with tab2:
         st.plotly_chart(fig, use_container_width=True)
 
     with cols[1]:
-        country_data['renewable_share'] = (country_data['ren_power_ej'] / country_data['primary_ej']) * 100
         fig = px.area(country_data, x="Year", y="renewable_share",
                       title="Renewable Energy Share of Total Consumption",
-                      labels={'renewable_share': 'Renewable Share (%)'},
+                      labels={"renewable_share": label_for("renewable_share")},
                       color_discrete_sequence=px.colors.sequential.Blues)
         fig.update_layout(
             title=dict(font=dict(size=20)),
             xaxis=dict(title="Year"),
-            yaxis=dict(title="Renewable Share (%)"),
+            yaxis=dict(title=label_for("renewable_share")),
         )
         st.plotly_chart(fig, use_container_width=True)
 
     # CO2 Emissions vs Fossil Fuel Consumption
     cols = st.columns(2)
     with cols[0]:
-        fig = px.scatter(country_data, x="coalcons_ej", y="co2_combust_per_ej",
+        fig = px.scatter(country_data, x="fossil_ej", y="co2_mt",
                          title="CO2 Emissions vs Fossil Fuel Consumption",
-                         labels={'coalcons_ej': 'Fossil Fuel Consumption (Exajoules)',
-                                 'co2_combust_per_ej': 'CO2 Emissions (Tonnes per Exajoule)'},
+                         labels={
+                             "fossil_ej": label_for("fossil_ej"),
+                             "co2_mt": label_for("co2_mt"),
+                         },
                          color_discrete_sequence=["#FF6692"])
         fig.update_layout(
             title=dict(font=dict(size=20)),
-            xaxis=dict(title="Fossil Fuel Consumption"),
-            yaxis=dict(title="CO2 Emissions"),
+            xaxis=dict(title=label_for("fossil_ej")),
+            yaxis=dict(title=label_for("co2_mt")),
         )
         st.plotly_chart(fig, use_container_width=True)
 
-with cols[1]:
-    st.subheader(f"🌍 Energy Mix for {country} (Most Recent Year)")
+    with cols[1]:
+        st.subheader(f"Energy Mix for {country} (Most Recent Year)")
 
-    # Filter data for the selected country and the most recent year
-    most_recent_year = country_data["Year"].max()
-    country_energy_mix = country_data[country_data["Year"] == most_recent_year][['oilcons_ej', 'gascons_ej', 'coalcons_ej', 'ren_power_ej']].sum()
+        most_recent_year = int(country_data["Year"].max())
+        energy_mix_df = mix_for_entity(country_data, country, most_recent_year)
 
-    # Check if energy mix data is available
-    if country_energy_mix.sum() == 0:
-        st.warning(f"No energy mix data available for {country} in {most_recent_year}.")
-    else:
-        # Convert to a DataFrame for plotting
-        energy_mix_df = country_energy_mix.reset_index().rename(columns={0: 'Total Consumption', 'index': 'Energy Source'})
-
-        # Create a pie chart for energy mix
-        fig = px.pie(
-            energy_mix_df, 
-            values='Total Consumption', 
-            names='Energy Source', 
-            title=f"Energy Mix for {country} in {most_recent_year}", 
-            color_discrete_sequence=px.colors.sequential.Viridis
-        )
-        fig.update_traces(textinfo='percent+label', pull=[0.1, 0, 0, 0])  # Highlight the first slice
-        fig.update_layout(
-            title=dict(font=dict(size=20))
-        )
-        st.plotly_chart(fig, use_container_width=True)
+        if energy_mix_df.empty or energy_mix_df["Consumption"].fillna(0).sum() == 0:
+            st.warning(f"No energy mix data available for {country} in {most_recent_year}.")
+        else:
+            fig = px.pie(
+                energy_mix_df,
+                values="Consumption",
+                names="Energy Source",
+                title=f"Energy Mix for {country} in {most_recent_year}",
+                color_discrete_sequence=px.colors.sequential.Viridis
+            )
+            fig.update_traces(textinfo="percent+label", pull=[0.1, 0, 0, 0, 0, 0])
+            fig.update_layout(
+                title=dict(font=dict(size=20))
+            )
+            st.plotly_chart(fig, use_container_width=True)
 
     
 
@@ -328,124 +342,117 @@ with tab4:
     else:
         st.warning(f"Not enough data to train the Logistic Regression model for {country}.")
     
-    # Tab 5: Global Data
+# Tab 5: Global Data
 with tab5:
-    st.markdown("## 🌍 Global Energy and Emissions Analysis")
+    st.markdown("## Global Energy and Emissions Analysis")
 
-    # Global Energy Mix
-    st.subheader("🔋 Global Energy Mix (Most Recent Year)")
-    most_recent_year = data_cleaned["Year"].max()
-    global_energy_mix = data_cleaned[data_cleaned["Year"] == most_recent_year][
-        ['oilcons_ej', 'gascons_ej', 'coalcons_ej', 'ren_power_ej']
-    ].sum().reset_index()
-    global_energy_mix.columns = ['Energy Source', 'Consumption (Exajoules)']
-    fig = px.pie(global_energy_mix, values='Consumption (Exajoules)', names='Energy Source',
-                 title=f"Global Energy Mix ({most_recent_year})", color_discrete_sequence=px.colors.sequential.RdBu)
+    years = sorted(countries_df["Year"].unique())
+    selected_year = st.slider(
+        "Year",
+        min_value=int(min(years)),
+        max_value=int(max(years)),
+        value=latest_year(countries_df),
+    )
+
+    world = world_metrics(aggregates_df, selected_year)
+    crosscheck = country_co2_crosscheck(countries_df, aggregates_df, selected_year)
+
+    st.subheader("World Key Metrics")
+    st.caption("World figures come from the Total World row for the selected year.")
+    global_metrics_df = pd.DataFrame(
+        [
+            ["World CO2 emissions from energy (million tonnes)", world["co2_mt"]],
+            ["World population (million people)", world["pop"]],
+            ["World primary energy (exajoules)", world["primary_ej"]],
+            ["World fossil fuel consumption (exajoules)", world["fossil_ej"]],
+            ["World renewable energy including hydro (exajoules)", world["renewable_ej"]],
+            ["World renewable share (percent)", world["renewable_share"]],
+        ],
+        columns=["Metric", "Value"],
+    )
+    st.table(global_metrics_df)
+    st.caption(
+        "Cross-check: sum of country CO2 plus Other and Rest of World rows = "
+        f"{crosscheck['countries_plus_residual_co2_mt']:.1f} million tonnes. "
+        f"Total World = {crosscheck['world_co2_mt']:.1f} million tonnes."
+    )
+
+    st.subheader("Global Energy Mix")
+    global_energy_mix = mix_for_entity(aggregates_df, "Total World", selected_year)
+    fig = px.pie(
+        global_energy_mix,
+        values="Consumption",
+        names="Energy Source",
+        title=f"World Energy Mix ({selected_year})",
+        color_discrete_sequence=px.colors.sequential.RdBu,
+    )
     st.plotly_chart(fig, use_container_width=True)
 
-    # Top Energy Consumers
-    st.subheader("🌟 Top 10 Energy Consumers (Most Recent Year)")
-    try:
-        top_energy_consumers = data_cleaned[data_cleaned["Year"] == most_recent_year].groupby("Country")['primary_ej'].sum().sort_values(ascending=False).head(10).reset_index()
-        fig = px.bar(top_energy_consumers, x='Country', y='primary_ej',
-                     title=f"Top 10 Energy Consumers ({most_recent_year})",
-                     labels={'primary_ej': 'Energy Consumption (Exajoules)', 'Country': 'Country'},
-                     color='primary_ej', color_continuous_scale=px.colors.sequential.Plasma)
-        st.plotly_chart(fig, use_container_width=True)
-    except Exception as e:
-        st.error(f"Error in calculating top energy consumers: {str(e)}")
+    st.subheader("Top 10 Energy Consumers")
+    consumers = top_energy_consumers(countries_df, selected_year)
+    fig = px.bar(
+        consumers,
+        x="Country",
+        y="primary_ej",
+        title=f"Top 10 Energy Consumers ({selected_year})",
+        labels={"primary_ej": label_for("primary_ej"), "Country": "Country"},
+        color="primary_ej",
+        color_continuous_scale=px.colors.sequential.Plasma,
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
-    # Global CO2 Emissions Trends
-    st.subheader("🌡️ Global CO2 Emissions Over Time")
-    try:
-        global_co2_trends = data_cleaned.groupby("Year")['co2_combust_per_ej'].sum().reset_index()
-        fig = px.line(global_co2_trends, x='Year', y='co2_combust_per_ej',
-                      title="Global CO2 Emissions Over Time",
-                      labels={'co2_combust_per_ej': 'CO2 Emissions (Tonnes per Exajoule)', 'Year': 'Year'},
-                      color_discrete_sequence=["#FF6347"])
-        st.plotly_chart(fig, use_container_width=True)
-    except Exception as e:
-        st.error(f"Error in calculating global CO2 emissions trends: {str(e)}")
+    st.subheader("World CO2 Emissions Over Time")
+    trend = world_co2_trend(aggregates_df)
+    fig = px.line(
+        trend,
+        x="Year",
+        y="co2_mt",
+        title="World CO2 Emissions from Energy Over Time",
+        labels={"co2_mt": label_for("co2_mt"), "Year": "Year"},
+        color_discrete_sequence=["#FF6347"],
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
-    # Global Renewable Energy Share Map
-    st.subheader("🗺️ Global Renewable Energy Share (%)")
-    try:
-        global_renewable_share = data_cleaned.groupby("Country")[['ren_power_ej', 'primary_ej']].sum().reset_index()
-        global_renewable_share['renewable_share'] = (global_renewable_share['ren_power_ej'] / global_renewable_share['primary_ej']) * 100
-        fig = px.choropleth(global_renewable_share, locations="Country", locationmode="country names",
-                            color="renewable_share", title="Global Renewable Energy Share (%)",
-                            labels={'renewable_share': 'Renewable Energy Share (%)'}, color_continuous_scale='Viridis')
-        st.plotly_chart(fig, use_container_width=True)
-    except Exception as e:
-        st.error(f"Error in calculating global renewable energy share: {str(e)}")
-
-    # Key Global Metrics
-    st.subheader("📊 Global Key Metrics")
-    try:
-        global_key_metrics = {
-            "Total Renewable Energy Production (Exajoules)": data_cleaned['ren_power_ej'].sum(),
-            "Total Fossil Fuel Consumption (Exajoules)": data_cleaned[['oilcons_ej', 'gascons_ej', 'coalcons_ej']].sum().sum(),
-            "Total Global Population": data_cleaned['pop'].max(),
-            "Total CO2 Emissions (Tonnes)": data_cleaned['co2_combust_per_ej'].sum()
-        }
-        global_metrics_df = pd.DataFrame(list(global_key_metrics.items()), columns=["Metric", "Value"])
-        st.table(global_metrics_df)
-    except Exception as e:
-        st.error(f"Error in calculating global key metrics: {str(e)}")
+    st.subheader("Renewable Energy Share by Country")
+    share_table = renewable_share_table(countries_df, selected_year).copy()
+    share_table["map_name"] = share_table["Country"].replace({"US": "United States"})
+    fig = px.choropleth(
+        share_table,
+        locations="map_name",
+        locationmode="country names",
+        color="renewable_share",
+        title=f"Renewable Energy Share ({selected_year})",
+        labels={"renewable_share": label_for("renewable_share")},
+        color_continuous_scale="Viridis",
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
     col1, col2 = st.columns(2)
     col3, col4 = st.columns(2)
 
-# Top 10 Clean Energy Producers
-with col1:
-    st.subheader("🌱 Top 10 Clean Energy Producers")
-    if "renewable_share" not in global_renewable_share.columns:
-        st.error("'renewable_share' column is missing in the dataset.")
-    else:
-        clean_energy_producers = global_renewable_share.sort_values(by="renewable_share", ascending=False).head(10)
-        st.dataframe(clean_energy_producers[["Country", "renewable_share"]])
+    with col1:
+        st.subheader("Top 10 Countries by Renewable Share")
+        st.dataframe(top_renewable_share(countries_df, selected_year)[["Country", "renewable_share"]])
 
-# Top 10 Population Controllers
-with col2:
-    st.subheader("👥 Top 10 Population Controllers")
-    try:
-        population_growth_data = data_cleaned.sort_values(by=['Country', 'Year'])
-        population_growth_data['pop_growth'] = population_growth_data.groupby("Country")['pop'].pct_change()
-        country_population_growth = (
-            population_growth_data.groupby("Country")['pop_growth']
-            .mean()
-            .sort_values(ascending=True)
-            .head(10)
-            .reset_index()
-        )
-        country_population_growth.columns = ["Country", "Population Growth Rate (%)"]
-        st.dataframe(country_population_growth)
-    except Exception as e:
-        st.error(f"Error in calculating population growth rates: {str(e)}")
+    with col2:
+        st.subheader("Slowest Population Growth")
+        start_year = max(int(min(years)), selected_year - 10)
+        if start_year < selected_year:
+            growth = population_cagr(countries_df, start_year, selected_year)
+            st.caption(f"Compound annual growth rate from {start_year} to {selected_year}.")
+            st.dataframe(growth[["Country", "pop_cagr"]])
+        else:
+            st.info("Choose a later year to compute population growth.")
 
-# Worst CO2 Emitters
-with col3:
-    st.subheader("🔥 Top 10 Worst CO2 Emitters")
-    try:
-        worst_co2_emitters = (
-            data_cleaned.groupby("Country")['co2_combust_per_ej']
-            .sum()
-            .sort_values(ascending=False)
-            .head(10)
-            .reset_index()
-        )
-        worst_co2_emitters.columns = ["Country", "Total CO2 Emissions (Tonnes)"]
-        st.dataframe(worst_co2_emitters)
-    except Exception as e:
-        st.error(f"Error in calculating CO2 emissions: {str(e)}")
+    with col3:
+        st.subheader("Top 10 CO2 Emitters")
+        st.dataframe(top_co2_emitters(countries_df, selected_year))
+        st.markdown("Highest CO2 per person")
+        per_person = top_co2_per_person(countries_df, selected_year)
+        st.dataframe(per_person[["Country", "co2_t_per_person"]])
 
-# Most Energy Efficient Countries
-with col4:
-    st.subheader("💡 Most Energy Efficient Countries")
-    try:
-        energy_efficiency = data_cleaned.groupby("Country")[['primary_ej', 'pop']].sum().reset_index()
-        energy_efficiency['energy_per_capita'] = energy_efficiency['primary_ej'] / energy_efficiency['pop']
-        most_efficient_countries = energy_efficiency.sort_values(by="energy_per_capita", ascending=True).head(10)
-        st.dataframe(most_efficient_countries[["Country", "energy_per_capita"]])
-    except Exception as e:
-        st.error(f"Error in calculating energy efficiency: {str(e)}")
+    with col4:
+        st.subheader("Lowest Energy Use per Person")
+        st.caption("This is primary energy per person, not economic efficiency.")
+        lowest = lowest_energy_per_person(countries_df, selected_year)
+        st.dataframe(lowest)
