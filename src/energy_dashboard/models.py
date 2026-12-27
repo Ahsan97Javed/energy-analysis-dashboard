@@ -12,12 +12,13 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+from energy_dashboard.config import (
+    RANDOM_STATE,
+    TEST_END_YEAR,
+    TEST_START_YEAR,
+    TRAIN_END_YEAR,
+)
 from energy_dashboard.data import prepare_for_modelling
-
-TRAIN_END_YEAR = 2012
-TEST_START_YEAR = 2013
-TEST_END_YEAR = 2022
-RANDOM_STATE = 42
 
 FORECAST_FEATURES = (
     "primary_lag1",
@@ -70,7 +71,9 @@ def build_classification_frame(countries: pd.DataFrame) -> pd.DataFrame:
     frame["renewable_share"] = share
     grouped = frame.groupby("Country", sort=False)
     frame["renewable_share_lag1"] = frame["renewable_share"]
-    frame["renewable_share_change_lag1"] = frame["renewable_share"] - grouped["renewable_share"].shift(1)
+    frame["renewable_share_change_lag1"] = (
+        frame["renewable_share"] - grouped["renewable_share"].shift(1)
+    )
     frame["primary_lag1"] = frame["primary_ej"]
     frame["pop_growth_lag1"] = (frame["pop"] - grouped["pop"].shift(1)) / grouped["pop"].shift(1)
     fossil = frame["oilcons_ej"] + frame["gascons_ej"] + frame["coalcons_ej"]
@@ -195,7 +198,9 @@ def rolling_origin_forecast(frame: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def evaluate_forecast(countries: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, RandomForestRegressor]:
+def evaluate_forecast(
+    countries: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, RandomForestRegressor]:
     frame = build_forecast_frame(countries)
     train, test = time_split(frame)
     model = fit_pooled_forecaster(train)
@@ -231,12 +236,17 @@ def evaluate_forecast(countries: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
         if model_c is None or test_country.empty:
             continue
         pred_c = model_c.predict(test_country.loc[:, list(FORECAST_FEATURES)])
-        country_maes["random_forest"].append(mean_absolute_error(test_country["primary_ej"], pred_c))
+        country_maes["random_forest"].append(
+            mean_absolute_error(test_country["primary_ej"], pred_c)
+        )
         country_maes["persistence"].append(
             mean_absolute_error(test_country["primary_ej"], persistence_forecast(test_country))
         )
         country_maes["linear_trend"].append(
-            mean_absolute_error(test_country["primary_ej"], linear_trend_forecast(train_country, test_country))
+            mean_absolute_error(
+                test_country["primary_ej"],
+                linear_trend_forecast(train_country, test_country),
+            )
         )
     for name, values in country_maes.items():
         if values:
@@ -256,7 +266,9 @@ def evaluate_forecast(countries: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
     rolling = rolling_origin_forecast(frame)
     if not rolling.empty:
         summary = (
-            rolling.groupby(["task", "model", "scope", "evaluation"], as_index=False)[["mae", "mape"]]
+            rolling.groupby(
+                ["task", "model", "scope", "evaluation"], as_index=False
+            )[["mae", "mape"]]
             .mean()
         )
         summary["target_year"] = "2013-2022"
@@ -324,7 +336,9 @@ def evaluate_classification(countries: pd.DataFrame) -> tuple[pd.DataFrame, pd.D
     return results, predictions
 
 
-def permutation_importance_table(model, test: pd.DataFrame, features: tuple[str, ...], target: str) -> pd.DataFrame:
+def permutation_importance_table(
+    model, test: pd.DataFrame, features: tuple[str, ...], target: str
+) -> pd.DataFrame:
     result = permutation_importance(
         model,
         test.loc[:, list(features)],

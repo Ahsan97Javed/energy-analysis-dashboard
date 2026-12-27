@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from energy_dashboard.config import DATA_PATH
+
 # Modelling missing values: forward-fill within each country, using only past
 # values, so a later year cannot leak into an earlier one. Categorical columns
 # are never filled with the mode.
@@ -22,8 +24,7 @@ MIX_COLUMNS = (
 
 CATEGORICAL_COLUMNS = ("Region", "SubRegion", "Country")
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATA_PATH = REPO_ROOT / "data" / "panel_format.csv"
+DEFAULT_DATA_PATH = DATA_PATH
 
 
 def is_aggregate_name(name: str) -> bool:

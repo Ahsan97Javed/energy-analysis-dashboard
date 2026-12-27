@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from energy_dashboard.data import MIX_COLUMNS, energy_mix, renewable_share
+from energy_dashboard.data import energy_mix, renewable_share
 
 WORLD_NAME = "Total World"
 
@@ -46,7 +46,9 @@ def world_co2_trend(aggregates: pd.DataFrame) -> pd.DataFrame:
     return world.sort_values("Year")
 
 
-def country_co2_crosscheck(countries: pd.DataFrame, aggregates: pd.DataFrame, year: int) -> dict[str, float]:
+def country_co2_crosscheck(
+    countries: pd.DataFrame, aggregates: pd.DataFrame, year: int
+) -> dict[str, float]:
     """Compare Total World CO2 with the sum of countries plus Other* and Rest of World."""
     country_year = year_slice(countries, year)
     residual = aggregates.loc[
@@ -107,7 +109,9 @@ def population_cagr(
     countries: pd.DataFrame, start_year: int, end_year: int, n: int = 10
 ) -> pd.DataFrame:
     """Slowest population growth as a compound annual rate, in percent."""
-    start = year_slice(countries, start_year)[["Country", "pop"]].rename(columns={"pop": "pop_start"})
+    start = year_slice(countries, start_year)[["Country", "pop"]].rename(
+        columns={"pop": "pop_start"}
+    )
     end = year_slice(countries, end_year)[["Country", "pop"]].rename(columns={"pop": "pop_end"})
     merged = start.merge(end, on="Country", how="inner").dropna()
     years = end_year - start_year
@@ -137,7 +141,8 @@ def mix_for_entity(df: pd.DataFrame, country: str, year: int) -> pd.DataFrame:
 
 
 def fossil_and_renewable_series(country_df: pd.DataFrame) -> pd.DataFrame:
-    out = country_df[["Year", "oilcons_ej", "gascons_ej", "coalcons_ej", "hydro_ej", "renewables_ej"]].copy()
+    cols = ["Year", "oilcons_ej", "gascons_ej", "coalcons_ej", "hydro_ej", "renewables_ej"]
+    out = country_df[cols].copy()
     out["fossil_ej"] = out["oilcons_ej"] + out["gascons_ej"] + out["coalcons_ej"]
     out["renewable_ej"] = out["hydro_ej"] + out["renewables_ej"]
     return out
