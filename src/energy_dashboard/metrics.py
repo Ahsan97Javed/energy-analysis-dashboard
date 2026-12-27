@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from energy_dashboard.data import MIX_COMPONENTS, energy_mix, renewable_share
+from energy_dashboard.data import energy_mix, renewable_share
 
 # Plotly country-name fixes for the choropleth.
 PLOTLY_COUNTRY_NAMES = {
