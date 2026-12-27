@@ -7,3 +7,4 @@
 - Phase 5: split the app into `app.py` and package modules, and fixed layout bugs.
 - Phase 6: added pytest coverage and GitHub Actions for ruff and pytest.
 - Phase 7: added README, FINDINGS, and this changelog.
+- Phase 8: recorded the release check against the 2023 Statistical Review. The v2.0.0 tag was not created.
