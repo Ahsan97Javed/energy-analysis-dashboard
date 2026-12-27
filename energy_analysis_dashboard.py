@@ -1,4 +1,7 @@
 # Libraries
+import sys
+from pathlib import Path
+
 import pandas as pd
 import numpy as np
 import streamlit as st
@@ -14,6 +17,13 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_squared_error, accuracy_score, classification_report, confusion_matrix, roc_curve, auc, precision_recall_curve
 import seaborn as sns
 import matplotlib.pyplot as plt
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from energy_dashboard.config import BANNER_IMAGE, DATA_PATH, SIDEBAR_IMAGE
+from energy_dashboard.data import aggregate_list, country_list, load_panel
+from energy_dashboard.units import label_for
 
 # Page Configuration
 st.set_page_config(
@@ -33,33 +43,39 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Load Data and Clean
-data = pd.read_csv("data/panel_format.csv")
-data["Year"] = pd.to_datetime(data["Year"], format="%Y")
+@st.cache_data
+def load_dashboard_data(path: str):
+    return load_panel(path)
 
-data_cleaned = data.drop(columns=['coalprod_ej'])  # Dropping 'coalprod_ej' due to missing values
-numeric_cols = data_cleaned.select_dtypes(include=['float64']).columns
-data_cleaned[numeric_cols] = data_cleaned[numeric_cols].fillna(data_cleaned[numeric_cols].median())
-categorical_cols = ['Region', 'SubRegion', 'Country']
-for col in categorical_cols:
-    data_cleaned[col] = data_cleaned[col].fillna(data_cleaned[col].mode()[0])
-data_cleaned = data_cleaned.drop_duplicates()
 
-banner_image = Image.open("assets/Energy.jpg")
+panel = load_dashboard_data(str(DATA_PATH))
+countries_df = panel["countries"]
+aggregates_df = panel["aggregates"]
+# Global views use countries plus aggregates only when a World series is labelled as such.
+# Until the Global tab is rewritten, keep a combined frame of countries and aggregates
+# without imputing missing values.
+data_cleaned = pd.concat([countries_df, aggregates_df], ignore_index=True)
+
+banner_image = Image.open(BANNER_IMAGE)
 st.image(banner_image, use_container_width=True)
 
 with st.sidebar:
     st.title("🔋 Energy Dashboard")
-    sidebar_image = Image.open("assets/Energy1.jpeg")
+    sidebar_image = Image.open(SIDEBAR_IMAGE)
     st.sidebar.image(sidebar_image, use_container_width=True)
-    country = st.sidebar.selectbox("Select a country", data_cleaned["Country"].unique())
+    country = st.sidebar.selectbox("Select a country", country_list(countries_df))
+    region = st.sidebar.selectbox("Regions (optional)", ["None"] + aggregate_list(aggregates_df))
     st.markdown("---")
-           
 
-# Filter data for the selected country
-country_data = data_cleaned[data_cleaned["Country"] == country]
+# Filter data for the selected country. Region selection is available for inspection.
+if region != "None":
+    country_data = aggregates_df[aggregates_df["Country"] == region].copy()
+    display_name = region
+else:
+    country_data = countries_df[countries_df["Country"] == country].copy()
+    display_name = country
 
-st.title(f"Energy and Population Analysis for {country}")
+st.title(f"Energy and Population Analysis for {display_name}")
 
 # Add Tabs
 tab1, tab2, tab3, tab4, tab5 = st.tabs(["Population Analysis", "Energy Analysis", "Correlation Analysis", "Machine Learning", "Global Data"])
@@ -70,7 +86,7 @@ with tab1:
 
     # Population Over Time with Trendline
     fig = px.line(country_data, x="Year", y="pop", title="Population Growth Over Time",
-                  labels={'pop': 'Population'}, color_discrete_sequence=["#ad800e"])
+                  labels={'pop': label_for('pop')}, color_discrete_sequence=["#ad800e"])
     fig.update_traces(line=dict(width=3))
     fig.update_layout(
         title=dict(font=dict(size=20)),
@@ -100,8 +116,8 @@ with tab2:
     with cols[0]:
         fig = px.line(country_data, x="Year", y=['coalcons_ej', 'ren_power_ej'],
                       title="Fossil Fuels vs Renewable Energy Over Time",
-                      labels={'coalcons_ej': 'Fossil Fuel Consumption (Exajoules)',
-                              'ren_power_ej': 'Renewable Energy (Exajoules)'},
+                      labels={'coalcons_ej': label_for('coalcons_ej'),
+                              'ren_power_ej': label_for('ren_power_ej')},
                       color_discrete_sequence=px.colors.sequential.Sunset)
         fig.update_layout(
             title=dict(font=dict(size=20)),
@@ -128,8 +144,8 @@ with tab2:
     with cols[0]:
         fig = px.scatter(country_data, x="coalcons_ej", y="co2_combust_per_ej",
                          title="CO2 Emissions vs Fossil Fuel Consumption",
-                         labels={'coalcons_ej': 'Fossil Fuel Consumption (Exajoules)',
-                                 'co2_combust_per_ej': 'CO2 Emissions (Tonnes per Exajoule)'},
+                         labels={'coalcons_ej': label_for('coalcons_ej'),
+                                 'co2_combust_per_ej': label_for('co2_combust_per_ej')},
                          color_discrete_sequence=["#FF6692"])
         fig.update_layout(
             title=dict(font=dict(size=20)),
@@ -142,8 +158,8 @@ with cols[1]:
     st.subheader(f"🌍 Energy Mix for {country} (Most Recent Year)")
 
     # Filter data for the selected country and the most recent year
-    most_recent_year = country_data["Year"].dt.year.max()
-    country_energy_mix = country_data[country_data["Year"].dt.year == most_recent_year][['oilcons_ej', 'gascons_ej', 'coalcons_ej', 'ren_power_ej']].sum()
+    most_recent_year = int(country_data["Year"].max())
+    country_energy_mix = country_data[country_data["Year"] == most_recent_year][['oilcons_ej', 'gascons_ej', 'coalcons_ej', 'ren_power_ej']].sum()
 
     # Check if energy mix data is available
     if country_energy_mix.sum() == 0:
@@ -202,13 +218,12 @@ with tab4:
     # Section 1: Random Forest Regression
     st.markdown("### 🌍 Predicting Energy Consumption (Random Forest Regression)")
 
-    # Feature and target variables
-    X = country_data[['pop', 'ren_power_ej', 'co2_combust_per_ej']].dropna()
-    y = country_data['primary_ej'].dropna()
+    # Feature and target variables. Align on rows that have every required value.
+    model_frame = country_data[['pop', 'ren_power_ej', 'co2_combust_per_ej', 'primary_ej']].dropna()
+    X = model_frame[['pop', 'ren_power_ej', 'co2_combust_per_ej']]
+    y = model_frame['primary_ej']
 
-    if not X.empty and not y.empty:
-        # Align indices
-        X = X.loc[y.index]
+    if len(model_frame) >= 5:
 
         # Train/test split
         X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
@@ -260,16 +275,14 @@ with tab4:
     country_data['high_renewable'] = np.where(country_data['ren_power_ej'] > country_data['ren_power_ej'].median(), 1, 0)
 
     # Features and target for classification
-    X_class = country_data[['pop', 'primary_ej', 'co2_combust_per_ej']].dropna()
-    y_class = country_data['high_renewable']
+    class_frame = country_data[['pop', 'primary_ej', 'co2_combust_per_ej', 'high_renewable']].dropna()
+    X_class = class_frame[['pop', 'primary_ej', 'co2_combust_per_ej']]
+    y_class = class_frame['high_renewable']
 
-    if not X_class.empty and not y_class.empty:
+    if len(class_frame) >= 5 and y_class.nunique() == 2:
         # Display class distribution
         st.write("Class Distribution:")
         st.write(y_class.value_counts())
-
-        # Align indices
-        X_class = X_class.loc[y_class.index]
 
         # Train/test split
         X_train_class, X_test_class, y_train_class, y_test_class = train_test_split(X_class, y_class, test_size=0.2, random_state=42)
@@ -327,8 +340,8 @@ with tab5:
 
     # Global Energy Mix
     st.subheader("🔋 Global Energy Mix (Most Recent Year)")
-    most_recent_year = data_cleaned["Year"].dt.year.max()
-    global_energy_mix = data_cleaned[data_cleaned["Year"].dt.year == most_recent_year][
+    most_recent_year = int(data_cleaned["Year"].max())
+    global_energy_mix = data_cleaned[data_cleaned["Year"] == most_recent_year][
         ['oilcons_ej', 'gascons_ej', 'coalcons_ej', 'ren_power_ej']
     ].sum().reset_index()
     global_energy_mix.columns = ['Energy Source', 'Consumption (Exajoules)']
@@ -339,10 +352,10 @@ with tab5:
     # Top Energy Consumers
     st.subheader("🌟 Top 10 Energy Consumers (Most Recent Year)")
     try:
-        top_energy_consumers = data_cleaned[data_cleaned["Year"].dt.year == most_recent_year].groupby("Country")['primary_ej'].sum().sort_values(ascending=False).head(10).reset_index()
+        top_energy_consumers = data_cleaned[data_cleaned["Year"] == most_recent_year].groupby("Country")['primary_ej'].sum().sort_values(ascending=False).head(10).reset_index()
         fig = px.bar(top_energy_consumers, x='Country', y='primary_ej',
                      title=f"Top 10 Energy Consumers ({most_recent_year})",
-                     labels={'primary_ej': 'Energy Consumption (Exajoules)', 'Country': 'Country'},
+                     labels={'primary_ej': label_for('primary_ej'), 'Country': 'Country'},
                      color='primary_ej', color_continuous_scale=px.colors.sequential.Plasma)
         st.plotly_chart(fig, use_container_width=True)
     except Exception as e:
@@ -354,7 +367,7 @@ with tab5:
         global_co2_trends = data_cleaned.groupby("Year")['co2_combust_per_ej'].sum().reset_index()
         fig = px.line(global_co2_trends, x='Year', y='co2_combust_per_ej',
                       title="Global CO2 Emissions Over Time",
-                      labels={'co2_combust_per_ej': 'CO2 Emissions (Tonnes per Exajoule)', 'Year': 'Year'},
+                      labels={'co2_combust_per_ej': label_for('co2_combust_per_ej'), 'Year': 'Year'},
                       color_discrete_sequence=["#FF6347"])
         st.plotly_chart(fig, use_container_width=True)
     except Exception as e:
@@ -367,7 +380,7 @@ with tab5:
         global_renewable_share['renewable_share'] = (global_renewable_share['ren_power_ej'] / global_renewable_share['primary_ej']) * 100
         fig = px.choropleth(global_renewable_share, locations="Country", locationmode="country names",
                             color="renewable_share", title="Global Renewable Energy Share (%)",
-                            labels={'renewable_share': 'Renewable Energy Share (%)'}, color_continuous_scale='Viridis')
+                            labels={'renewable_share': label_for('renewable_share')}, color_continuous_scale='Viridis')
         st.plotly_chart(fig, use_container_width=True)
     except Exception as e:
         st.error(f"Error in calculating global renewable energy share: {str(e)}")
