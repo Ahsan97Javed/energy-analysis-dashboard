@@ -1,0 +1,4 @@
+task,model,scope,evaluation,target_year,n_test,balanced_accuracy,roc_auc,positive_rate
+classification,random_forest,pooled,holdout_2013_2022,2013-2022,785,0.5536465892597968,0.5623621190130624,0.6624203821656051
+classification,majority_class,pooled,holdout_2013_2022,2013-2022,785,0.5,0.5,0.6624203821656051
+classification,same_direction_as_last_year,pooled,holdout_2013_2022,2013-2022,785,0.48826197387518144,0.48826197387518144,0.6624203821656051

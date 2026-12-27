@@ -1,0 +1,10 @@
+task,model,scope,evaluation,target_year,n_test,mae,mape
+forecast,pooled_random_forest,pooled,holdout_2013_2022,2013-2022,785,0.5866889562635679,5.111631959234863
+forecast,persistence,pooled,holdout_2013_2022,2013-2022,785,0.22803695857197454,4.229549479417421
+forecast,linear_trend,pooled,holdout_2013_2022,2013-2022,785,1.2570292530723546,16.155504546516113
+forecast,random_forest,per_country_mean,holdout_2013_2022,2013-2022,73,1.092571715808907,
+forecast,persistence,per_country_mean,holdout_2013_2022,2013-2022,73,0.24160501830547948,
+forecast,linear_trend,per_country_mean,holdout_2013_2022,2013-2022,73,1.3447381882958525,
+forecast,linear_trend,pooled,rolling_origin,2013-2022,78,0.8774646468637577,11.005894352400603
+forecast,persistence,pooled,rolling_origin,2013-2022,78,0.2275915356491886,4.225019817426096
+forecast,pooled_random_forest,pooled,rolling_origin,2013-2022,78,0.3286194842681471,4.524330373242493
