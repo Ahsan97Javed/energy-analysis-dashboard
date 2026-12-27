@@ -54,6 +54,7 @@ UNITS: dict[str, tuple[str, str]] = {
     "renewable_share": ("Renewable share of primary energy", "percent"),
     "low_carbon_share": ("Low-carbon share of primary energy", "percent"),
     "fossil_ej": ("Fossil fuel consumption", "exajoules"),
+    "renewable_ej": ("Renewable energy including hydro", "exajoules"),
     "pop_growth": ("Population growth rate", "percent"),
     "pop_cagr": ("Population compound annual growth rate", "percent"),
     "energy_per_capita": ("Primary energy consumption per capita", "gigajoules per person"),
