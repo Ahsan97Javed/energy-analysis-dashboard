@@ -47,6 +47,7 @@ def add_derived_columns(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     out["co2_mt"] = out["co2_combust_per_ej"] * out["primary_ej"]
     out["fossil_ej"] = out["oilcons_ej"] + out["gascons_ej"] + out["coalcons_ej"]
+    out["renewable_ej"] = out["hydro_ej"] + out["renewables_ej"]
     out["renewable_share"] = renewable_share(out)
     out["low_carbon_share"] = low_carbon_share(out)
     return out

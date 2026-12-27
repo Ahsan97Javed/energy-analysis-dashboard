@@ -128,6 +128,10 @@ UNITS = {
         "label": "Fossil fuel consumption",
         "unit": "EJ",
     },
+    "renewable_ej": {
+        "label": "Renewable energy including hydro",
+        "unit": "EJ",
+    },
     "renewable_share": {
         "label": "Renewable share of primary energy",
         "unit": "%",
