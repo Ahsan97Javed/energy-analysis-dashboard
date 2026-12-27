@@ -19,6 +19,7 @@ def line_chart(df: pd.DataFrame, x: str, y: str | list[str], title: str) -> go.F
                 labels[column] = label_for(column)
     fig = px.line(df, x=x, y=y, title=title, labels=labels)
     fig.update_layout(legend_title_text="")
+    fig.for_each_trace(lambda trace: trace.update(name=labels.get(trace.name, trace.name)))
     return fig
 
 
