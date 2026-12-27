@@ -1,0 +1,5 @@
+task,model,split,balanced_accuracy,roc_auc,positive_rate_test,n
+classify_share_rise,majority_class,holdout_2013_2022,0.5,0.5,0.5923566878980892,785
+classify_share_rise,same_direction_as_last_year,holdout_2013_2022,0.5563676075268817,0.5563676075268817,0.5923566878980892,785
+classify_share_rise,logistic_regression,holdout_2013_2022,0.5492439516129032,0.5725739247311828,0.5923566878980892,785
+classify_share_rise,random_forest,holdout_2013_2022,0.5747815860215054,0.6270362903225807,0.5923566878980892,785

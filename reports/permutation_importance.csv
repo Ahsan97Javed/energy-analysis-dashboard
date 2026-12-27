@@ -1,0 +1,7 @@
+Feature,Importance
+country_train_mean_primary,1.026395610334147
+pop_growth,0.1839693000488158
+fossil_share_lag1,0.0498714397320562
+renewable_share_lag1,0.02086944631290409
+primary_lag2,0.0016995078586336115
+primary_lag1,-0.06095773452778008

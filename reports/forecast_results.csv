@@ -1,0 +1,7 @@
+task,model,split,mae,mape,n
+forecast_primary_ej,persistence,holdout_2013_2022,0.22803695857197454,4.229549479417421,785
+forecast_primary_ej,linear_trend,holdout_2013_2022,1.1019366673847004,16.050461958717634,785
+forecast_primary_ej,random_forest_pooled,holdout_2013_2022,0.21351637354861566,5.005461474075592,785
+forecast_primary_ej,linear_trend,rolling_origin_mean,1.1018265490424182,16.050465890472573,785
+forecast_primary_ej,persistence,rolling_origin_mean,0.22759153564918858,4.225019817426096,785
+forecast_primary_ej,random_forest_pooled,rolling_origin_mean,0.2126103444556695,4.714792553895778,785

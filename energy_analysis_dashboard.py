@@ -21,7 +21,8 @@ import matplotlib.pyplot as plt
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from energy_dashboard.config import BANNER_IMAGE, DATA_PATH, SIDEBAR_IMAGE
+from energy_dashboard.config import BANNER_IMAGE, DATA_PATH, REPORTS_DIR, SIDEBAR_IMAGE, TRAIN_END_YEAR
+from energy_dashboard.models import country_forecast_chart_frame
 from energy_dashboard.data import aggregate_list, country_list, load_panel
 from energy_dashboard.metrics import (
     country_aggregate_co2_check,
@@ -225,129 +226,85 @@ with tab3:
     """)
 
 
-# Tab 4: Country-Specific Machine Learning Models
+# Tab 4: Forecasting and classification
 with tab4:
-    st.subheader(f"🔍 Machine Learning Models for {country}")
+    st.subheader("Forecasting next year's primary energy")
+    st.caption(
+        "The pooled model uses information available up to year t to forecast primary energy in year t+1. "
+        "Training years end in 2012. Test years are 2013 to 2022. Persistence and a linear trend are shown as baselines."
+    )
 
-    # Section 1: Random Forest Regression
-    st.markdown("### 🌍 Predicting Energy Consumption (Random Forest Regression)")
+    forecast_path = REPORTS_DIR / "forecast_results.csv"
+    class_path = REPORTS_DIR / "classification_results.csv"
+    pred_path = REPORTS_DIR / "forecast_predictions.csv"
+    importance_path = REPORTS_DIR / "permutation_importance.csv"
 
-    # Feature and target variables. Align on rows that have every required value.
-    model_frame = country_data[['pop', 'ren_power_ej', 'co2_combust_per_ej', 'primary_ej']].dropna()
-    X = model_frame[['pop', 'ren_power_ej', 'co2_combust_per_ej']]
-    y = model_frame['primary_ej']
-
-    if len(model_frame) >= 5:
-
-        # Train/test split
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-
-        # Train Random Forest model
-        rf_model = RandomForestRegressor(n_estimators=100, random_state=42)
-        rf_model.fit(X_train, y_train)
-
-        # Predict and evaluate
-        y_pred = rf_model.predict(X_test)
-        mse = mean_squared_error(y_test, y_pred)
-        r2 = rf_model.score(X_test, y_test)
-        mae = np.mean(np.abs(y_test - y_pred))
-        st.write(f"**Mean Squared Error (MSE):** {mse:.2f}")
-        st.write(f"**R-squared:** {r2:.2f}")
-        st.write(f"**Mean Absolute Error (MAE):** {mae:.2f}")
-
-        # Visualization: Actual vs Predicted
-        results_df = pd.DataFrame({'Actual': y_test, 'Predicted': y_pred})
-        fig = px.scatter(results_df, x='Actual', y='Predicted',
-                         title=f"Actual vs Predicted Energy Consumption in {country}",
-                         labels={'Actual': 'Actual Energy Consumption (Exajoules)', 'Predicted': 'Predicted Energy Consumption (Exajoules)'},
-                         trendline="ols")
-        st.plotly_chart(fig)
-
-        # Residual Plot
-        results_df['Residual'] = results_df['Actual'] - results_df['Predicted']
-        fig = px.scatter(results_df, x='Actual', y='Residual',
-                         title=f"Residuals (Actual - Predicted) for {country}",
-                         labels={'Actual': 'Actual Energy Consumption (Exajoules)', 'Residual': 'Residual (Error)'},
-                         trendline="ols")
-        st.plotly_chart(fig)
-
-        # Feature Importance
-        importances = rf_model.feature_importances_
-        feature_names = X.columns
-        importance_df = pd.DataFrame({"Feature": feature_names, "Importance": importances}).sort_values(by="Importance", ascending=False)
-
-        fig = px.bar(importance_df, x="Importance", y="Feature", orientation="h",
-                     title="Feature Importance (Random Forest)")
-        st.plotly_chart(fig)
+    if not forecast_path.exists():
+        st.warning("Run python scripts/evaluate.py to write the reproducible results tables.")
     else:
-        st.warning(f"Not enough data to train the Random Forest model for {country}.")
+        forecast_scores = pd.read_csv(forecast_path)
+        st.dataframe(forecast_scores)
+        holdout = forecast_scores.loc[forecast_scores["split"] == "holdout_2013_2022"]
+        rf_mae = float(holdout.loc[holdout["model"] == "random_forest_pooled", "mae"].iloc[0])
+        persist_mae = float(holdout.loc[holdout["model"] == "persistence", "mae"].iloc[0])
+        if rf_mae < persist_mae:
+            st.write(
+                f"On the 2013 to 2022 hold-out, the pooled Random Forest MAE is {rf_mae:.3f} EJ, "
+                f"below the persistence MAE of {persist_mae:.3f} EJ."
+            )
+        else:
+            st.write(
+                f"On the 2013 to 2022 hold-out, the pooled Random Forest MAE is {rf_mae:.3f} EJ, "
+                f"which does not beat the persistence MAE of {persist_mae:.3f} EJ."
+            )
 
-    # Section 2: Logistic Regression Classification
-    st.markdown(f"### 🌱 Classifying High vs Low Renewable Energy Producers in {country}")
+        if pred_path.exists():
+            predictions = pd.read_csv(pred_path)
+            chart = country_forecast_chart_frame(predictions, display_name)
+            if chart.empty:
+                st.warning(f"No hold-out forecasts are available for {display_name}.")
+            else:
+                chart_long = chart.melt(
+                    id_vars=["target_year"],
+                    value_vars=["target_primary", "persistence", "linear_trend", "random_forest_pooled"],
+                    var_name="series",
+                    value_name="primary_ej",
+                )
+                fig = px.line(
+                    chart_long,
+                    x="target_year",
+                    y="primary_ej",
+                    color="series",
+                    title=f"Actual and forecast primary energy for {display_name}",
+                    labels={"target_year": "Year", "primary_ej": label_for("primary_ej")},
+                )
+                fig.add_vline(x=TRAIN_END_YEAR + 0.5, line_dash="dash", annotation_text="Train / test boundary")
+                st.plotly_chart(fig, use_container_width=True)
 
-    # High vs Low renewable energy production
-    country_data['high_renewable'] = np.where(country_data['ren_power_ej'] > country_data['ren_power_ej'].median(), 1, 0)
+        if importance_path.exists():
+            importance_df = pd.read_csv(importance_path)
+            fig = px.bar(
+                importance_df,
+                x="Importance",
+                y="Feature",
+                orientation="h",
+                title="Permutation importance on the test period",
+            )
+            st.plotly_chart(fig, use_container_width=True)
 
-    # Features and target for classification
-    class_frame = country_data[['pop', 'primary_ej', 'co2_combust_per_ej', 'high_renewable']].dropna()
-    X_class = class_frame[['pop', 'primary_ej', 'co2_combust_per_ej']]
-    y_class = class_frame['high_renewable']
-
-    if len(class_frame) >= 5 and y_class.nunique() == 2:
-        # Display class distribution
-        st.write("Class Distribution:")
-        st.write(y_class.value_counts())
-
-        # Train/test split
-        X_train_class, X_test_class, y_train_class, y_test_class = train_test_split(X_class, y_class, test_size=0.2, random_state=42)
-
-        # Logistic Regression model
-        logreg_model = LogisticRegression()
-        logreg_model.fit(X_train_class, y_train_class)
-
-        # Predict and evaluate
-        y_pred_class = logreg_model.predict(X_test_class)
-        y_prob_class = logreg_model.predict_proba(X_test_class)[:, 1]
-        accuracy = accuracy_score(y_test_class, y_pred_class)
-        st.write(f"**Accuracy of Renewable Energy Classification in {country}:** {accuracy:.2f}")
-
-        # Confusion Matrix
-        st.markdown("#### Confusion Matrix")
-        cm = confusion_matrix(y_test_class, y_pred_class)
-        fig, ax = plt.subplots(figsize=(6, 3))
-        sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", ax=ax, cbar=False)
-        ax.set_title("Confusion Matrix")
-        ax.set_xlabel("Predicted")
-        ax.set_ylabel("Actual")
-        st.pyplot(fig)
-
-        # ROC Curve
-        st.markdown("#### ROC Curve")
-        fpr, tpr, thresholds = roc_curve(y_test_class, y_prob_class)
-        roc_auc = auc(fpr, tpr)
-
-        fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(fpr, tpr, color='darkorange', lw=2, label=f'ROC curve (area = {roc_auc:.2f})')
-        ax.plot([0, 1], [0, 1], color='navy', lw=2, linestyle='--')
-        ax.set_xlabel('False Positive Rate')
-        ax.set_ylabel('True Positive Rate')
-        ax.set_title('ROC Curve')
-        ax.legend(loc="lower right")
-        st.pyplot(fig)
-
-        # Precision-Recall Curve
-        st.markdown("#### Precision-Recall Curve")
-        precision, recall, _ = precision_recall_curve(y_test_class, y_prob_class)
-
-        fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(recall, precision, color='blue', lw=2)
-        ax.set_xlabel('Recall')
-        ax.set_ylabel('Precision')
-        ax.set_title('Precision-Recall Curve')
-        st.pyplot(fig)
+    st.subheader("Will renewable share rise next year?")
+    st.caption(
+        "The classifier predicts whether renewable share in year t+1 is higher than in year t, "
+        "using features from year t and earlier. Baselines are the majority class and the previous year's direction."
+    )
+    if class_path.exists():
+        class_scores = pd.read_csv(class_path)
+        st.dataframe(class_scores)
+        positive_rate = float(class_scores["positive_rate_test"].iloc[0])
+        st.write(f"Share of test rows where renewable share rose: {positive_rate:.1%}.")
     else:
-        st.warning(f"Not enough data to train the Logistic Regression model for {country}.")
-    
+        st.warning("Run python scripts/evaluate.py to write the classification results.")
+
     # Tab 5: Global Data
 with tab5:
     st.markdown("## 🌍 Global Energy and Emissions Analysis")
